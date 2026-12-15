@@ -213,3 +213,90 @@ def test_websocket_sampling_overrides_reach_first_stage(speech_sampling_server, 
 def test_websocket_rejects_invalid_sampling_fields(options):
     with pytest.raises(ValidationError):
         StreamingSpeechSessionConfig(**options)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("temperature", 10**400),
+        ("temperature", -(10**400)),
+        ("repetition_penalty", 10**400),
+        ("repetition_penalty", -(10**400)),
+        ("top_p", 10**400),
+        ("top_p", "bad"),
+        ("top_p", True),
+        ("top_p", 0),
+        ("top_p", 0.0),
+        ("top_p", -0.5),
+        ("top_p", 1.1),
+        ("top_p", float("nan")),
+        ("top_p", float("inf")),
+        ("top_k", "bad"),
+        ("top_k", True),
+        ("top_k", 1.5),
+        ("top_k", -2),
+        ("top_k", 10**400),
+    ],
+)
+def test_extra_params_rejects_overflow_and_invalid_top_p_top_k(key, value):
+    with pytest.raises(ValidationError, match=rf"extra_params\.{key}"):
+        OpenAICreateSpeechRequest(input="hello", extra_params={key: value})
+
+
+@pytest.mark.parametrize(
+    "extra_params",
+    [
+        {"top_p": 1},
+        {"top_p": 0.9},
+        {"top_k": -1},
+        {"top_k": 0},
+        {"top_k": 40},
+        {"top_k": 2**63 - 1},
+        {"temperature": 0.6, "top_p": 0.9, "top_k": 40, "repetition_penalty": 1.1},
+    ],
+)
+def test_extra_params_accepts_valid_top_p_and_top_k(extra_params):
+    request = OpenAICreateSpeechRequest(input="hello", extra_params=extra_params)
+    assert request.extra_params == extra_params
+
+
+def test_speech_endpoint_returns_422_on_overflow_and_bad_types():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+
+    @app.post("/v1/audio/speech")
+    def speech(req: OpenAICreateSpeechRequest):
+        return {"ok": True}
+
+    client = TestClient(app, raise_server_exceptions=False)
+    for raw_json in (
+        '{"input": "hello", "extra_params": {"temperature": ' + "9" * 400 + "}}",
+        '{"input": "hello", "extra_params": {"repetition_penalty": ' + "9" * 400 + "}}",
+        '{"input": "hello", "extra_params": {"top_p": "bad"}}',
+        '{"input": "hello", "extra_params": {"top_k": "bad"}}',
+        '{"input": "hello", "extra_params": {"top_k": ' + "9" * 400 + "}}",
+    ):
+        resp = client.post("/v1/audio/speech", content=raw_json, headers={"content-type": "application/json"})
+        assert resp.status_code == 422, f"Expected 422 for {raw_json[:80]}, got {resp.status_code}: {resp.text}"
+
+
+@pytest.mark.parametrize(
+    "mutated_extra_params",
+    [
+        {"top_p": "bad"},
+        {"top_k": "bad"},
+        {"temperature": 10**400},
+    ],
+)
+def test_prepare_speech_generation_converts_msgspec_type_and_overflow_errors(
+    speech_sampling_server, mutated_extra_params
+):
+    # Defense-in-depth: even if extra_params bypasses request validation,
+    # _prepare_speech_generation reports ValueError instead of TypeError/OverflowError.
+    request = OpenAICreateSpeechRequest(input="hello")
+    request.extra_params = mutated_extra_params
+    with pytest.raises(ValueError):
+        asyncio.run(speech_sampling_server._prepare_speech_generation(request, request_id="speech-test"))
+    speech_sampling_server._get_tts_adapter().build.assert_not_awaited()

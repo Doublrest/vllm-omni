@@ -308,9 +308,28 @@ class OpenAICreateSpeechRequest(BaseModel):
             message = f"extra_params.{name} must be a finite number {bound}"
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(message)
-            number = float(value)
+            try:
+                number = float(value)
+            except OverflowError as exc:
+                raise ValueError(message) from exc
             if not math.isfinite(number) or number < 0 or (name == "repetition_penalty" and number == 0):
                 raise ValueError(message)
+        top_p = values.get("top_p")
+        if top_p is not None:
+            top_p_msg = "extra_params.top_p must be a finite number in (0, 1]"
+            if isinstance(top_p, bool) or not isinstance(top_p, (int, float)):
+                raise ValueError(top_p_msg)
+            try:
+                top_p_num = float(top_p)
+            except OverflowError as exc:
+                raise ValueError(top_p_msg) from exc
+            if not math.isfinite(top_p_num) or top_p_num <= 0 or top_p_num > 1:
+                raise ValueError(top_p_msg)
+        top_k = values.get("top_k")
+        if top_k is not None:
+            top_k_msg = "extra_params.top_k must be an integer >= 0 (or -1 to disable) within int64 range"
+            if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k < -1 or top_k > _INT64_MAX:
+                raise ValueError(top_k_msg)
         # Canonicalize both public spellings before adapter validation so a
         # model that rejects sampling overrides sees top-level fields too.
         if overrides:

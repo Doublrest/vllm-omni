@@ -126,10 +126,6 @@ async def test_single_reference_list_is_resolved_once_and_preserved_in_prompt(ad
         ({"extra_params": {"cfg_scale": float("inf")}}, "finite number"),
         ({"extra_params": {"cfg_scale": 0}}, "positive"),
         ({"extra_params": {"guidance_scale": 0, "cfg_scale": 4}}, "positive"),
-        ({"extra_params": {"top_p": 0}}, "top_p"),
-        ({"extra_params": {"top_p": 1.1}}, "top_p"),
-        ({"extra_params": {"top_k": 1.5}}, "top_k"),
-        ({"extra_params": {"top_k": -2}}, "top_k"),
     ],
 )
 def test_unsupported_or_invalid_inputs_fail_before_build(adapter, kwargs, fragment):
@@ -146,6 +142,10 @@ def test_unsupported_or_invalid_inputs_fail_before_build(adapter, kwargs, fragme
         ("temperature", float("nan")),
         ("repetition_penalty", 0),
         ("temperature", -0.1),
+        ("top_p", 0),
+        ("top_p", 1.1),
+        ("top_k", 1.5),
+        ("top_k", -2),
     ],
 )
 def test_invalid_sampling_overrides_are_rejected_by_request_schema(key, value):

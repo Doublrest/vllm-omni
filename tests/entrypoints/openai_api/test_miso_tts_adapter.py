@@ -58,7 +58,6 @@ def test_validate_rejects_frames_without_prompt_room(max_new_tokens: int) -> Non
         {"temperature": 0},
         {"top_k": 0},
         {"top_k": 2052},
-        {"top_k": 1.5},
         {"top_p": 0.9},
     ],
 )
@@ -66,10 +65,18 @@ def test_validate_rejects_unusable_sampling(extra_params: dict) -> None:
     assert _adapter().validate(_request(extra_params=extra_params)) is not None
 
 
-@pytest.mark.parametrize("value", [-1.0, float("inf"), True])
-def test_invalid_temperature_is_rejected_by_request_schema(value: object) -> None:
-    with pytest.raises(ValidationError, match=r"extra_params\.temperature"):
-        _request(extra_params={"temperature": value})
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("temperature", -1.0),
+        ("temperature", float("inf")),
+        ("temperature", True),
+        ("top_k", 1.5),
+    ],
+)
+def test_invalid_temperature_is_rejected_by_request_schema(key: str, value: object) -> None:
+    with pytest.raises(ValidationError, match=rf"extra_params\.{key}"):
+        _request(extra_params={key: value})
 
 
 def test_build_forwards_seed_and_sampling() -> None:
